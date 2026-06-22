@@ -1,0 +1,482 @@
+---
+title: "Project 1 — Gut Microbiome Diversity Atlas"
+subtitle: "Alpha diversity, beta diversity, and taxonomic composition of the dietswap cohort"
+author: "Microbiome Bioinformatics Series"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    theme: flatly
+    highlight: tango
+    fig_caption: true
+    df_print: paged
+    code_folding: show
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo      = TRUE,
+  warning   = FALSE,
+  message   = FALSE,
+  fig.align = "center"
+)
+library(tidyverse)
+library(knitr)
+```
+
+---
+
+# Background
+
+## Study Design
+
+This report analyses the **dietswap** dataset, a real published study examining whether
+diet or host background shapes the human gut microbiome. Two groups of participants were
+recruited:
+
+- **AFR** — Africans living in rural South Africa, eating a traditional high-fibre,
+  low-fat diet
+- **AAM** — African-Americans living in Pittsburgh, USA, eating a Western high-fat,
+  low-fibre diet
+
+The study conducted a two-week dietary crossover: Africans ate a Western diet and
+African-Americans ate an African-style diet. Stool samples were collected at multiple
+timepoints. This analysis treats the dataset cross-sectionally — comparing the two
+groups at baseline to characterise the community differences shaped by long-term
+dietary patterns.
+
+## Dataset Summary
+
+| Property | Value |
+|---|---|
+| Samples (after QC) | 221 |
+| Taxa (after rarefaction) | 117 genera |
+| Rarefaction depth | 2,000 reads/sample |
+| Nationality groups | AFR: 99 samples, AAM: 123 samples |
+| Taxonomy levels | Phylum → Family → Genus |
+| Metadata variables | Nationality, sex, BMI group, timepoint |
+
+## Analysis Overview
+
+This report covers four analytical modules:
+
+1. **Data quality and rarefaction** — confirming read depth adequacy and normalising
+   for sequencing effort
+2. **Alpha diversity** — within-sample diversity (Observed, Shannon, Chao1) compared
+   between nationality and BMI groups
+3. **Beta diversity** — between-sample community dissimilarity (Bray-Curtis, Jaccard)
+   visualised by PCoA and tested by PERMANOVA
+4. **Taxonomic composition** — phylum and genus-level community structure, with focus
+   on the Prevotella:Bacteroides enterotype marker
+
+---
+
+# 1. Data Quality & Rarefaction
+
+## 1.1 Rarefaction Curves
+
+Before choosing a normalisation depth, rarefaction curves were plotted to confirm
+that 2,000 reads per sample is sufficient to capture community diversity.
+
+```{r rarefaction-curve, echo=FALSE, fig.cap="**Figure 1.** Rarefaction curves for all 221 samples coloured by nationality. The dashed line indicates the chosen rarefaction depth of 2,000 reads. Curves plateau before this threshold, confirming adequate sampling depth."}
+knitr::include_graphics("../output/rarefaction_curves.png")
+```
+
+**Interpretation:** All rarefaction curves plateau before 2,000 reads, indicating
+that additional sequencing would not substantially increase the number of taxa detected.
+One sample (Sample-56) fell below 2,000 reads and was excluded, leaving 221 samples
+for all downstream analyses. Six taxa present only in that sample were also removed,
+yielding a final dataset of 221 samples × 117 taxa.
+
+## 1.2 Rarefaction Decision
+
+| Parameter | Value | Rationale |
+|---|---|---|
+| Chosen depth | 2,000 reads | Just above minimum; curves already flat |
+| Samples removed | 1 (Sample-56) | Below threshold — inadequate sequencing |
+| Taxa removed | 6 | Present only in removed sample |
+| Seed | 42 | Ensures reproducible subsampling |
+
+Rarefaction makes all samples directly comparable by removing the technical bias
+introduced by unequal sequencing depth (range before rarefaction: 1,776–28,883 reads,
+a 16-fold difference).
+
+---
+
+# 2. Alpha Diversity
+
+Alpha diversity measures **within-sample** diversity — how many different taxa a
+single individual harbours, and how evenly they are distributed.
+
+## 2.1 Three Complementary Indices
+
+| Index | What it captures | Formula |
+|---|---|---|
+| **Observed** | Raw taxon count (richness only) | Count of taxa with > 0 reads |
+| **Shannon (H')** | Richness + evenness | −Σ(p × log p) |
+| **Chao1** | Estimated true richness including undetected taxa | Observed + (F₁² / 2F₂) |
+
+Shannon is the primary index reported here because it captures both the number of
+taxa (richness) and how evenly reads are distributed across them (evenness) —
+a community dominated by one bacterium scores low even with many taxa present.
+
+## 2.2 Alpha Diversity by Nationality
+
+```{r alpha-nationality, echo=FALSE, fig.cap="**Figure 2.** Alpha diversity by nationality across three indices. Boxes show the interquartile range; points are individual samples. African-Americans (AAM) show significantly higher Shannon diversity than Africans (AFR)."}
+knitr::include_graphics("../output/alpha_diversity_nationality.png")
+```
+
+**Statistical results (Wilcoxon rank-sum test):**
+
+| Index | AAM median | AFR median | p-value | Effect size r | Interpretation |
+|---|---|---|---|---|---|
+| Observed | 74.00 | 71.50 | 0.019 | 0.158 | Small |
+| Shannon | 2.81 | 2.33 | < 0.0001 | 0.367 | Medium |
+| Chao1 | 89.00 | 86.00 | 0.034 | 0.143 | Small |
+
+**Key finding:** African-Americans have significantly higher gut microbiome evenness
+(Shannon, medium effect size, p < 0.0001) compared to Africans. The number of taxa
+is similar between groups (small effects in Observed and Chao1), indicating the
+difference is in how evenly communities are distributed, not how many bacteria are
+present. African communities are dominated by a few highly abundant taxa (primarily
+Prevotella — see Section 4), which reduces Shannon entropy despite comparable richness.
+
+## 2.3 Alpha Diversity by BMI Group
+
+```{r alpha-bmi, echo=FALSE, fig.cap="**Figure 3.** Shannon diversity across BMI groups (lean, overweight, obese). Shannon diversity decreases with increasing BMI category."}
+knitr::include_graphics("../output/alpha_diversity_bmi.png")
+```
+
+**Statistical result (Kruskal-Wallis test):**
+χ² = 13.956, df = 2, **p = 0.0009**
+
+Shannon diversity differs significantly across BMI groups. This is consistent with
+the well-established association between obesity and reduced gut microbiome diversity.
+However, PERMANOVA in Section 3 will show that BMI explains a substantially smaller
+fraction of community variation than nationality in this dataset.
+
+---
+
+# 3. Beta Diversity
+
+Beta diversity measures **between-sample** dissimilarity — how different two
+communities are. We computed two complementary metrics:
+
+- **Bray-Curtis:** Abundance-weighted — sensitive to both which taxa are present
+  and how many reads each contributes
+- **Jaccard:** Presence/absence only — sensitive only to which taxa are shared
+
+| Metric | Mean dissimilarity | Interpretation |
+|---|---|---|
+| Bray-Curtis | 0.557 | Any two random samples differ by ~56% in abundance profile |
+| Jaccard | 0.305 | Any two random samples share ~70% of their taxa |
+
+The higher Bray-Curtis value indicates that **abundance patterns vary more than
+community membership** — the same bacteria tend to be present in most people,
+but at very different proportions.
+
+## 3.1 PCoA Ordination — Nationality
+
+```{r pcoa-nationality, echo=FALSE, fig.cap="**Figure 4.** Principal Coordinates Analysis (PCoA) of Bray-Curtis (left) and Jaccard (right) dissimilarity, coloured by nationality. Ellipses enclose 95% of samples per group."}
+knitr::include_graphics("../output/beta_diversity_nationality.png")
+```
+
+**PCoA variance explained:**
+
+| Metric | Axis 1 | Axis 2 | Total captured |
+|---|---|---|---|
+| Bray-Curtis | 40.5% | 15.4% | 55.9% |
+| Jaccard | 5.4% | 4.9% | 10.3% |
+
+**Interpretation:** The Bray-Curtis PCoA shows strong separation between AFR (left)
+and AAM (right) along Axis 1, which explains 40.5% of total community variation —
+an unusually high value for a single PCoA axis in microbiome data. The Jaccard PCoA
+shows substantially more overlap, confirming that the nationality signal is primarily
+**abundance-driven**: the groups share similar taxa but at very different proportions.
+
+## 3.2 PCoA Ordination — BMI Group
+
+```{r pcoa-bmi, echo=FALSE, fig.cap="**Figure 5.** Bray-Curtis PCoA coloured by BMI group (lean, overweight, obese). Ellipses overlap substantially, indicating BMI has a weaker effect on community structure than nationality."}
+knitr::include_graphics("../output/beta_diversity_bmi.png")
+```
+
+BMI groups show overlapping ellipses with no clean visual separation — consistent
+with the smaller PERMANOVA R² reported below.
+
+## 3.3 PERMANOVA
+
+PERMANOVA (`adonis2`, marginal effects, 999 permutations) tests whether group
+centroids differ beyond what chance permutation would produce. R² quantifies
+how much of total community variation each variable explains.
+
+**Bray-Curtis PERMANOVA:**
+
+| Variable | R² | F | p-value | |
+|---|---|---|---|---|
+| Nationality | 0.149 | 41.18 | 0.001 | *** |
+| Sex | 0.013 | 3.52 | 0.013 | * |
+| BMI group | 0.022 | 2.99 | 0.005 | ** |
+| Residual | 0.779 | — | — | |
+
+**Jaccard PERMANOVA:**
+
+| Variable | R² | F | p-value | |
+|---|---|---|---|---|
+| Nationality | 0.032 | 7.27 | 0.001 | *** |
+| Sex | 0.006 | 1.41 | 0.083 | . |
+| BMI group | 0.015 | 1.75 | 0.001 | *** |
+| Residual | 0.939 | — | — | |
+
+**Key findings:**
+
+- **Nationality** is the dominant driver: R² = 0.149 under Bray-Curtis (p = 0.001).
+  No other measured variable comes close.
+- The **Bray-Curtis → Jaccard R² drop** (0.149 → 0.032 for nationality) confirms
+  the abundance-driven nature of the signal — taxa are largely shared; their
+  proportions differ dramatically.
+- **Sex** loses significance under Jaccard (p = 0.083), meaning sex differences
+  are entirely in abundance patterns, not in which bacteria are present.
+- **Residual variation (77.9%)** reflects unmeasured individual-level factors:
+  host genetics, timepoint, diet intervention arm, medication history.
+
+## 3.4 PERMDISP
+
+PERMDISP tests whether community **dispersion** (spread around the group centroid)
+differs between groups — a significant result means PERMANOVA must be interpreted
+with added nuance.
+
+**Result:** F = 18.85, p = 0.001
+
+Dispersion is significantly different between AFR and AAM. African communities are
+more tightly clustered (lower dispersion); African-American communities are more
+spread out. This means the PERMANOVA result reflects both a centroid difference
+(true community shift) and a dispersion difference (AAM communities are more
+variable between individuals). Both findings are biologically meaningful:
+long-term consumption of a consistent traditional diet may homogenise community
+structure within a population.
+
+---
+
+# 4. Taxonomic Composition
+
+## 4.1 Phylum-Level Overview
+
+```{r phylum-stacked, echo=FALSE, fig.cap="**Figure 6.** Per-sample phylum-level composition faceted by nationality. Each bar represents one sample; colours indicate phylum."}
+knitr::include_graphics("../output/phylum_composition_nationality.png")
+```
+
+```{r phylum-bar, echo=FALSE, fig.cap="**Figure 7.** Mean phylum relative abundance (± 1 SE) by nationality. Error bars overlap for both dominant phyla, indicating phylum-level resolution is insufficient to detect the nationality signal."}
+knitr::include_graphics("../output/phylum_comparison_bar.png")
+```
+
+**Mean phylum abundance (all samples):**
+
+| Phylum | Mean abundance |
+|---|---|
+| Bacteroidetes | 48.7% |
+| Firmicutes | 47.5% |
+| Proteobacteria | 1.8% |
+| Verrucomicrobia | 1.1% |
+| Actinobacteria | 0.7% |
+| Fusobacteria | < 0.1% |
+
+The human gut microbiome is dominated by two phyla (Bacteroidetes + Firmicutes = 96.2%),
+consistent with all large-scale human microbiome surveys. Phylum-level data does not
+resolve the nationality signal because both Prevotella (high in AFR) and Bacteroides
+(high in AAM) belong to Bacteroidetes — genus-level resolution is required.
+
+## 4.2 Genus-Level Composition
+
+```{r top-genera, echo=FALSE, fig.cap="**Figure 8.** Relative abundance of the top 15 genera by nationality. Prevotella melaninogenica et rel. shows the largest and most asymmetric difference between groups."}
+knitr::include_graphics("../output/top_genera_nationality.png")
+```
+
+**Top 15 genera by mean relative abundance:**
+
+| Rank | Genus | Mean abundance |
+|---|---|---|
+| 1 | *Prevotella melaninogenica* et rel. | 25.32% |
+| 2 | *Oscillospira guillermondii* et rel. | 12.41% |
+| 3 | *Bacteroides vulgatus* et rel. | 10.90% |
+| 4 | *Clostridium cellulosi* et rel. | 5.37% |
+| 5 | *Prevotella oralis* et rel. | 3.97% |
+| 6 | *Faecalibacterium prausnitzii* et rel. | 3.71% |
+| 7 | *Sporobacter termitidis* et rel. | 2.24% |
+| 8 | *Allistipes* et rel. | 2.17% |
+| 9 | *Clostridium symbiosum* et rel. | 2.00% |
+| 10 | *Clostridium orbiscindens* et rel. | 1.93% |
+| 11 | *Subdoligranulum variable* et rel. | 1.79% |
+| 12 | *Ruminococcus obeum* et rel. | 1.75% |
+| 13 | *Bacteroides fragilis* et rel. | 1.57% |
+| 14 | *Butyrivibrio crossotus* et rel. | 1.49% |
+| 15 | *Akkermansia* | 1.09% |
+
+The genus-level boxplot reveals the dominant biological signal: *Prevotella melaninogenica*
+is extremely abundant in African samples (median ~40–50%) but near-absent in African-Americans,
+while the reverse pattern holds for *Bacteroides vulgatus*. This single genus-level
+switch accounts for the majority of the Bray-Curtis PCoA Axis 1 separation.
+
+## 4.3 Prevotella : Bacteroides Ratio
+
+```{r pb-ratio, echo=FALSE, fig.cap="**Figure 9.** Log₂(Prevotella : Bacteroides) ratio by nationality. Values above zero indicate Prevotella dominance; values below zero indicate Bacteroides dominance. The dashed line marks equal abundance (ratio = 1)."}
+knitr::include_graphics("../output/prevotella_bacteroides_ratio.png")
+```
+
+| Group | Median log₂(P:B) | Community type |
+|---|---|---|
+| African | +5.86 | Prevotella-dominant (Enterotype 2) |
+| African-American | −3.94 | Bacteroides-dominant (Enterotype 1) |
+
+**Wilcoxon p < 0.0001**
+
+The median African sample has Prevotella **~58×** more abundant than Bacteroides
+(2^5.86 ≈ 58). The median African-American sample has Bacteroides **~15×** more
+abundant than Prevotella (2^3.94 ≈ 15). The two distributions sit almost entirely
+on opposite sides of the zero line.
+
+This P:B switch is the most concrete, named biological finding of the analysis.
+It reflects the well-characterised dietary enterotype system (Wu et al. 2011;
+Arumugam et al. 2011): Prevotella thrives on dietary fibre and complex carbohydrates;
+Bacteroides thrives on animal protein and saturated fat. The two populations are
+effectively in opposite enterotypes — a direct consequence of their long-term
+dietary patterns.
+
+## 4.4 Core Microbiome Heatmap
+
+```{r heatmap, echo=FALSE, fig.cap="**Figure 10.** Heatmap of the top 20 genera across all 221 samples (log₁₀ relative abundance). Samples are ordered by nationality (AFR left, AAM right) then BMI group. Rows are clustered by co-abundance pattern. Annotation bars show nationality (blue/red) and BMI group (green/orange/purple)."}
+knitr::include_graphics("../output/core_microbiome_heatmap.png")
+```
+
+The heatmap confirms the genus-level findings at a glance. Hierarchical clustering
+separates rows into two blocks:
+
+- **Prevotella cluster** (top rows): deep red in AFR samples, white/pale in AAM —
+  the fibre-fermenting, plant-diet community
+- **Bacteroides/Oscillospira cluster** (bottom rows): relatively deeper in AAM,
+  paler in AFR — the Western-diet community
+
+The nationality boundary is visible as a sharp colour transition partway along the
+x-axis. No equivalent BMI-driven transition is visible, consistent with the weaker
+PERMANOVA R² for BMI.
+
+---
+
+# 5. Integrated Summary
+
+## 5.1 Key Findings
+
+```{r summary-table, echo=FALSE}
+summary_df <- tibble(
+  Finding = c(
+    "AAM have higher Shannon diversity than AFR",
+    "BMI significantly predicts Shannon diversity",
+    "Nationality explains 14.9% of Bray-Curtis variation",
+    "Nationality effect is abundance-driven (not presence/absence)",
+    "AFR communities are less dispersed than AAM",
+    "AFR gut is Prevotella-dominant (median log2 P:B = +5.86)",
+    "AAM gut is Bacteroides-dominant (median log2 P:B = −3.94)"
+  ),
+  Evidence = c(
+    "Wilcoxon p < 0.0001, r = 0.37 (medium effect)",
+    "Kruskal-Wallis p = 0.0009",
+    "PERMANOVA R² = 0.149, F = 41.18, p = 0.001",
+    "Bray-Curtis R² = 0.149 vs Jaccard R² = 0.032",
+    "PERMDISP F = 18.85, p = 0.001",
+    "Wilcoxon P:B ratio p < 0.0001",
+    "Wilcoxon P:B ratio p < 0.0001"
+  )
+)
+kable(summary_df, caption = "Table 1. Summary of key findings across all analytical modules.")
+```
+
+## 5.2 Biological Narrative
+
+The gut microbiomes of African and African-American participants are fundamentally
+different — not subtly, but dramatically and at multiple levels of analysis. The
+central finding is a **dietary enterotype switch**: Africans carry Prevotella-dominated
+communities consistent with high-fibre, plant-rich diets, while African-Americans carry
+Bacteroides-dominated communities consistent with Western high-fat, high-protein diets.
+
+This single genus-level switch (Prevotella ↔ Bacteroides) explains the majority of
+the PCoA Axis 1 separation, accounts for the large PERMANOVA R² for nationality, and
+is visible in every plot from the genus boxplot to the heatmap.
+
+Counterintuitively, African-Americans show higher Shannon diversity — not because
+they have more taxa, but because their communities are more evenly distributed.
+African communities, while rich in taxa, are dominated by Prevotella at very high
+abundance, which compresses Shannon entropy. This illustrates why Shannon and Observed
+richness should always be reported together — they tell different stories.
+
+The BMI signal, while statistically significant (p = 0.0009 for Shannon; p = 0.005
+for PERMANOVA), is modest in magnitude (R² = 0.022) and does not produce clean
+taxonomic clusters. Confirming which specific taxa are differentially abundant by
+BMI requires the compositionally-aware methods covered in **Project 2**.
+
+## 5.3 Limitations
+
+- **Cross-sectional snapshot:** This analysis uses a single timepoint per sample.
+  The dietswap dataset includes longitudinal data that would allow tracking
+  community change over time — addressed in Project 7.
+- **Compositional data:** Relative abundances sum to 1. Apparent decreases in one
+  taxon may reflect increases in another, not true biological decline. Project 2
+  uses ANCOM-BC2 and ALDEx2 to handle this correctly.
+- **16S resolution:** Genus-level resolution is the practical limit of 16S data.
+  Species-level differences and functional differences require shotgun metagenomics.
+- **Rarefaction trade-off:** Rarefaction discards data to equalise depth. Alternative
+  approaches (DESeq2 normalisation, CSS normalisation) are explored in Project 2.
+
+---
+
+# 6. Methods
+
+## Data
+
+The `dietswap` dataset was loaded from the `microbiome` R package (version used:
+as installed). Raw data comprised 222 samples × 130 taxa. Seven zero-count taxa
+were pruned, yielding 222 × 123 for QC. One sample (Sample-56, 1,776 reads) fell
+below the rarefaction threshold and was excluded.
+
+## Rarefaction
+
+Rarefaction was performed with `phyloseq::rarefy_even_depth()` at 2,000 reads per
+sample (`set.seed(42)`). Six taxa absent from all remaining samples after rarefaction
+were removed automatically, yielding the final 221 × 117 dataset.
+
+## Alpha Diversity
+
+Observed richness, Shannon index, and Chao1 were computed with
+`phyloseq::estimate_richness()`. Group comparisons used the Wilcoxon rank-sum test
+(two groups) and Kruskal-Wallis test (three BMI groups). Effect sizes were computed
+as rank-biserial correlation r = |Z| / √N.
+
+## Beta Diversity
+
+Bray-Curtis and Jaccard dissimilarity matrices were computed with `vegan::vegdist()`.
+PCoA ordination used `phyloseq::ordinate(method = "PCoA")`. PERMANOVA was run with
+`vegan::adonis2(by = "margin", permutations = 999, set.seed(42))`. Dispersion
+homogeneity was tested with `vegan::betadisper()` + `permutest()`.
+
+## Taxonomic Composition
+
+Relative abundance was computed with `phyloseq::transform_sample_counts()`. Phylum
+and genus aggregation used `phyloseq::tax_glom()`. The Prevotella:Bacteroides ratio
+was computed on log₂ scale with pseudocount 1×10⁻⁶ to avoid division by zero.
+The core microbiome heatmap used `pheatmap` on log₁₀-transformed relative abundances
+(offset 1×10⁻⁴).
+
+## Software
+
+```{r session-info, echo=FALSE}
+si <- sessionInfo()
+pkg_versions <- sapply(c("phyloseq", "vegan", "microbiome", "tidyverse", "pheatmap"),
+  function(p) tryCatch(as.character(packageVersion(p)), error = function(e) "not loaded"))
+kable(data.frame(Package = names(pkg_versions), Version = pkg_versions),
+      caption = "Table 2. Key package versions.")
+```
+
+---
+
+*Report generated with R `r getRversion()` on `r Sys.Date()`.*
+*Part of the Microbiome Bioinformatics Series — Project 1 of 8.*

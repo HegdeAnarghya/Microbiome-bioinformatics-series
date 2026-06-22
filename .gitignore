@@ -1,0 +1,17 @@
+# R session artifacts
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# Claude Code internals
+.claude/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.tmp
+New Text Document.txt
+
+# Internal session tracking
+PROGRESS.md

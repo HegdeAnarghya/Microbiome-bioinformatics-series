@@ -1,0 +1,33 @@
+=== Taxonomic Composition Summary ===
+
+--- Top 6 Phyla (mean relative abundance) ---
+      Phylum_plot   pct
+1   Bacteroidetes 48.7%
+2      Firmicutes 47.5%
+3  Proteobacteria  1.8%
+4 Verrucomicrobia  1.1%
+5  Actinobacteria  0.7%
+6    Fusobacteria  0.0%
+
+--- Top 15 Genera (mean relative abundance across all samples) ---
+                                  Genus    pct
+1     Prevotella melaninogenica et rel. 25.32%
+2    Oscillospira guillermondii et rel. 12.41%
+3          Bacteroides vulgatus et rel. 10.90%
+4         Clostridium cellulosi et rel.  5.37%
+5             Prevotella oralis et rel.  3.97%
+6  Faecalibacterium prausnitzii et rel.  3.71%
+7        Sporobacter termitidis et rel.  2.24%
+8                    Allistipes et rel.  2.17%
+9         Clostridium symbiosum et rel.  2.00%
+10     Clostridium orbiscindens et rel.  1.93%
+11     Subdoligranulum variable at rel.  1.79%
+12           Ruminococcus obeum et rel.  1.75%
+13         Bacteroides fragilis et rel.  1.57%
+14       Butyrivibrio crossotus et rel.  1.49%
+15                          Akkermansia  1.09%
+
+--- Prevotella / Bacteroides Ratio ---
+African median log2(P/B):           5.86
+African-American median log2(P/B):  -3.94
+Wilcoxon W = 10864 | p = 0.0000
